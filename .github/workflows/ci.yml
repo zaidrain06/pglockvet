@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Go Test (-race) & Live PostgreSQL 16 Catalog Integration
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: pglockvet_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Verify formatting & go vet
+        run: |
+          if [ -n "$(gofmt -l .)" ]; then
+            echo "Unformatted files:"
+            gofmt -l .
+            gofmt -d .
+            exit 1
+          fi
+          go vet ./...
+
+      - name: Run unit & live PostgreSQL integration tests with race detector
+        env:
+          PGLOCKVET_TEST_DSN: postgres://postgres:password@127.0.0.1:5432/pglockvet_test?sslmode=disable
+        run: go test -race -v ./...
+
+      - name: Build CLI & smoke-test SARIF output
+        run: |
+          go build -o pglockvet ./cmd/pglockvet
+          ./pglockvet version
+          ./pglockvet snapshot --db "postgres://postgres:password@127.0.0.1:5432/pglockvet_test?sslmode=disable" --out /tmp/catalog.json
+          ./pglockvet audit --catalog /tmp/catalog.json --format sarif --fail-on critical || true
