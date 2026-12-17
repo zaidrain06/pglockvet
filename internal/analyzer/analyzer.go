@@ -82,8 +82,11 @@ var volatileDefaultFuncs = []string{
 // CheckMigration analyzes a single SQL migration script, optionally calibrating lock hazards
 // against a live or snapshot PostgreSQL catalog.
 func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding {
-	if !IncludeDown && isDownMigration(filename) {
-		return nil
+	if !IncludeDown {
+		if isDownMigration(filename) {
+			return nil
+		}
+		sqlText = stripDownSection(sqlText)
 	}
 	stmts := lexer.SplitStatements(sqlText)
 	var findings []Finding
@@ -637,7 +640,11 @@ func isDownMigration(name string) bool {
 		name = name[i+1:]
 	}
 	name = strings.ToLower(name)
-	return strings.HasSuffix(name, ".down.sql") || name == "down.sql"
+	if strings.HasSuffix(name, ".down.sql") || name == "down.sql" {
+		return true
+	}
+	// Flyway undo migrations: U<version>__description.sql
+	return len(name) > 2 && name[0] == 'u' && name[1] >= '0' && name[1] <= '9' && strings.Contains(name, "__")
 }
 
 // parseCreateTableName returns the table created by a CREATE TABLE statement.
@@ -678,4 +685,18 @@ func RegisterIndexes(sqlText string) {
 			GlobalIndexes[tbl] = append(GlobalIndexes[tbl], cols)
 		}
 	}
+}
+
+// stripDownSection cuts the rollback half of single-file migrations written for
+// goose ("-- +goose Down") or dbmate ("-- migrate:down"). The text before the
+// marker is preserved, so reported line numbers stay correct.
+func stripDownSection(sqlText string) string {
+	lines := strings.Split(sqlText, "\n")
+	for i, ln := range lines {
+		t := strings.ToLower(strings.Join(strings.Fields(ln), " "))
+		if strings.HasPrefix(t, "-- +goose down") || strings.HasPrefix(t, "-- migrate:down") {
+			return strings.Join(lines[:i], "\n")
+		}
+	}
+	return sqlText
 }
