@@ -100,6 +100,26 @@ pglockvet snapshot --db "$READONLY_DATABASE_URL" --out catalog.json
 
 ---
 
+## Migration Tool Layouts
+
+Only the forward (up) half of a migration is analyzed by default:
+
+| Tool | Handled |
+| :--- | :--- |
+| golang-migrate | `*.down.sql` files skipped |
+| goose | everything after `-- +goose Down` ignored |
+| dbmate | everything after `-- migrate:down` ignored |
+| Flyway | undo files `U<version>__*.sql` skipped |
+| Prisma / plain SQL | each `migration.sql` analyzed as is |
+
+Tables created by `CREATE TABLE` earlier in the same migration are treated as empty, so index, constraint and type changes on them are not reported. A foreign-key index created by any other migration in the scanned set counts for `PG008`.
+
+## Tested on Real Migration Sets
+
+Run against the SQL migrations of Mattermost, Cal.com, supabase/postgres and Formbricks (about 1,500 files), `pglockvet check` reports 179, 58, 20 and 71 findings respectively. Sampled `PG001` (non-concurrent index builds) and `PG004` (column type rewrites) findings were real hazards on populated tables. Ruby/Python ORM migrations (Rails, Django, Alembic) are not parsed, only `.sql` files.
+
+---
+
 ## [Contributing](./CONTRIBUTING.md)
 
 We welcome contributions! Check out our [good first issue](https://github.com/zaidrain06/pglockvet/labels/good%20first%20issue) label to get started.
@@ -114,7 +134,7 @@ We welcome contributions! Check out our [good first issue](https://github.com/za
 | :--- | :--- | :--- | :--- |
 | **`PG001`** | `CRITICAL` | `SHARE` / `ACCESS EXCLUSIVE` | `CREATE INDEX` or `DROP INDEX` without `CONCURRENTLY` |
 | **`PG002`** | `CRITICAL` | `RUNTIME_ERROR` | `CREATE/DROP INDEX CONCURRENTLY` or `VACUUM` inside an explicit `BEGIN...COMMIT` block |
-| **`PG003`** | `HIGH` | Lock-Queue Amplification | `ALTER TABLE` executed without an active `SET [LOCAL] lock_timeout` |
+| **`PG003`** | `MEDIUM` (`CRITICAL` on hot tables with a catalog) | Lock-Queue Amplification | `ALTER TABLE` executed without an active `SET [LOCAL] lock_timeout` |
 | **`PG004`** | `CRITICAL` | `ACCESS EXCLUSIVE` (Rewrite) | `ALTER COLUMN ... TYPE` full-table rewrite hazard |
 | **`PG005`** | `HIGH` | `SHARE ROW EXCLUSIVE` | `ADD CONSTRAINT ... FOREIGN KEY` or `CHECK` without `NOT VALID` |
 | **`PG006`** | `HIGH` | `ACCESS EXCLUSIVE` (Scan) | `SET NOT NULL` without a pre-validated `CHECK (col IS NOT NULL)` constraint |
