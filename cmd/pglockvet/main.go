@@ -110,6 +110,12 @@ func runCheck(args []string) int {
 		return 2
 	}
 
+	for _, f := range sqlFiles {
+		if raw, err := os.ReadFile(f); err == nil {
+			analyzer.RegisterIndexes(string(raw))
+		}
+	}
+
 	var allFindings []analyzer.Finding
 	for _, f := range sqlFiles {
 		raw, err := os.ReadFile(f)

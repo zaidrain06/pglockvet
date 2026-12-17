@@ -285,7 +285,7 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 			}
 
 			if fkCols := extractAlterForeignKeyCols(st.Tokens, up); len(fkCols) > 0 && tbl != "" {
-				if !hasSupportingIndex(tbl, fkCols, indexedColsByTable[tbl], snap) {
+				if !hasSupportingIndex(tbl, fkCols, append(append([][]string{}, indexedColsByTable[tbl]...), GlobalIndexes[tbl]...), snap) {
 					emit(st, Finding{
 						RuleID:      "PG008",
 						Severity:    SeverityMedium,
@@ -663,4 +663,19 @@ func parseCreateTableName(rawToks, up []string) (string, bool) {
 	}
 	sch, n := lexer.CleanIdentifier(rawToks[i])
 	return sch + "." + n, true
+}
+
+// GlobalIndexes holds indexes created by any migration in the scanned set, so a
+// foreign key whose index is added by a different migration file is not
+// reported by PG008. Populate it with RegisterIndexes before CheckMigration.
+var GlobalIndexes = map[string][][]string{}
+
+// RegisterIndexes records every CREATE INDEX target found in sqlText.
+func RegisterIndexes(sqlText string) {
+	for _, st := range lexer.SplitStatements(sqlText) {
+		up := upperTokens(st.Tokens)
+		if tbl, cols, ok := parseCreateIndexTarget(st.Tokens, up); ok {
+			GlobalIndexes[tbl] = append(GlobalIndexes[tbl], cols)
+		}
+	}
 }
