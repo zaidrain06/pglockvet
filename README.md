@@ -157,6 +157,7 @@ We welcome contributions! Check out our [good first issue](https://github.com/za
 | **`CAT003`** | `MEDIUM` | **Redundant Left-Prefix Indexes:** Non-unique B-Tree indexes whose key prefix is strictly duplicated by a wider composite B-Tree index on the same table |
 | **`CAT004`** | `LOW` | **Unused Bloated Indexes:** Non-unique indexes with `idx_scan = 0` exceeding `--min-unused-mb` (default `16 MiB`) |
 | **`CAT005`** | `HIGH` / `CRITICAL` | **32-Bit Sequence Exhaustion:** `int2`/`int4` (`serial`) sequences exceeding `70%` (`HIGH`) or `85%` (`CRITICAL`) of integer max capacity (`2,147,483,647`) |
+| **`CAT006`** | `HIGH` / `MEDIUM` | **Mismatched FK Integer Widths:** a foreign key whose child column is narrower than the referenced column (`int4` -> `int8`, `HIGH`) or wider (`int8` -> `int4`, `MEDIUM`). Needs a snapshot or live DB with type metadata (v0.3.2+) |
 
 ---
 

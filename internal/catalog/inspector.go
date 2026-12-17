@@ -43,6 +43,10 @@ type ForeignKeyInfo struct {
 	RefSchema string   `json:"ref_schema"`
 	RefTable  string   `json:"ref_table"`
 	IsValid   bool     `json:"is_valid"`
+	// ColumnTypes and RefColumnTypes hold pg_type names (int2, int4, int8, ...)
+	// of the FK columns and the referenced columns. Older snapshots omit them.
+	ColumnTypes    []string `json:"column_types,omitempty"`
+	RefColumnTypes []string `json:"ref_column_types,omitempty"`
 }
 
 // SequenceInfo captures integer capacity utilization for sequences backing columns.
@@ -221,7 +225,27 @@ func CaptureLive(ctx context.Context, db *sql.DB) (*Snapshot, error) {
 			) AS fk_columns,
 			ref_ns.nspname AS ref_schema,
 			ref_tbl.relname AS ref_table,
-			con.convalidated
+			con.convalidated,
+			ARRAY_TO_STRING(
+				ARRAY(
+					SELECT t.typname
+					FROM generate_subscripts(con.conkey, 1) AS k(pos)
+					JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[k.pos]
+					JOIN pg_type t ON t.oid = a.atttypid
+					ORDER BY k.pos
+				),
+				','
+			) AS fk_types,
+			ARRAY_TO_STRING(
+				ARRAY(
+					SELECT t.typname
+					FROM generate_subscripts(con.confkey, 1) AS k(pos)
+					JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = con.confkey[k.pos]
+					JOIN pg_type t ON t.oid = a.atttypid
+					ORDER BY k.pos
+				),
+				','
+			) AS ref_types
 		FROM pg_constraint con
 		JOIN pg_class tbl ON tbl.oid = con.conrelid
 		JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
@@ -236,10 +260,16 @@ func CaptureLive(ctx context.Context, db *sql.DB) (*Snapshot, error) {
 	}
 	for fkRows.Next() {
 		var fk ForeignKeyInfo
-		var colCSV string
-		if err := fkRows.Scan(&fk.Schema, &fk.Table, &fk.Name, &colCSV, &fk.RefSchema, &fk.RefTable, &fk.IsValid); err != nil {
+		var colCSV, typeCSV, refTypeCSV string
+		if err := fkRows.Scan(&fk.Schema, &fk.Table, &fk.Name, &colCSV, &fk.RefSchema, &fk.RefTable, &fk.IsValid, &typeCSV, &refTypeCSV); err != nil {
 			fkRows.Close()
 			return nil, err
+		}
+		if typeCSV != "" {
+			fk.ColumnTypes = strings.Split(typeCSV, ",")
+		}
+		if refTypeCSV != "" {
+			fk.RefColumnTypes = strings.Split(refTypeCSV, ",")
 		}
 		if colCSV != "" {
 			fk.Columns = strings.Split(colCSV, ",")

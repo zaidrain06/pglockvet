@@ -387,6 +387,34 @@ func AuditCatalog(snap *catalog.Snapshot, minUnusedMB int64) []Finding {
 		}
 	}
 
+	for _, fk := range snap.ForeignKeys {
+		n := len(fk.ColumnTypes)
+		if n == 0 || n != len(fk.RefColumnTypes) || n != len(fk.Columns) {
+			continue
+		}
+		for i := 0; i < n; i++ {
+			cw, rw := intWidth(fk.ColumnTypes[i]), intWidth(fk.RefColumnTypes[i])
+			if cw == 0 || rw == 0 || cw == rw {
+				continue
+			}
+			sev := SeverityMedium
+			msg := fmt.Sprintf("Foreign key %q column %s (%s) references a wider parent column %s.%s (%s); the child cannot store parent values above its range.", fk.Name, fk.Columns[i], fk.ColumnTypes[i], fk.RefSchema, fk.RefTable, fk.RefColumnTypes[i])
+			if cw < rw {
+				sev = SeverityHigh
+			} else {
+				msg = fmt.Sprintf("Foreign key %q column %s (%s) is wider than the referenced %s.%s column (%s); mixed integer widths add casts and can degrade join planning.", fk.Name, fk.Columns[i], fk.ColumnTypes[i], fk.RefSchema, fk.RefTable, fk.RefColumnTypes[i])
+			}
+			findings = append(findings, Finding{
+				RuleID:      "CAT006",
+				Severity:    sev,
+				Table:       fk.Schema + "." + fk.Table,
+				Message:     msg,
+				Remediation: fmt.Sprintf("Align the integer widths with an online expand-and-contract migration: ALTER the narrower column to match (%s).", fk.Columns[i]),
+			})
+			break
+		}
+	}
+
 	for _, idx := range snap.Indexes {
 		tblKey := strings.ToLower(idx.Schema + "." + idx.Table)
 		fullTbl := idx.Schema + "." + idx.Table
@@ -775,4 +803,17 @@ func attachPartitionChild(rawToks, up []string) string {
 		}
 	}
 	return ""
+}
+
+// intWidth returns the byte width of a PostgreSQL integer type name, or 0 if it is not one.
+func intWidth(typ string) int {
+	switch strings.ToLower(typ) {
+	case "int2":
+		return 2
+	case "int4":
+		return 4
+	case "int8":
+		return 8
+	}
+	return 0
 }
