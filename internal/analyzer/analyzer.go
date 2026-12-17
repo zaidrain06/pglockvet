@@ -746,7 +746,8 @@ func parseCreateTriggerTable(rawToks, up []string) (string, bool) {
 	isTrig := false
 	for i := 1; i < len(up) && i <= 4; i++ {
 		if up[i] == "TRIGGER" {
-			isTrig = true
+			// CREATE EVENT TRIGGER is database-level and locks no table.
+			isTrig = up[i-1] != "EVENT"
 			break
 		}
 	}

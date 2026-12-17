@@ -21,6 +21,13 @@ func TestPG010AttachPartition(t *testing.T) {
 	}
 }
 
+func TestPG011IgnoresEventTrigger(t *testing.T) {
+	sql := "CREATE EVENT TRIGGER t ON ddl_command_end EXECUTE FUNCTION f();"
+	if countRule(CheckMigration("e.sql", sql, nil), "PG011") != 0 {
+		t.Fatalf("event triggers must not raise PG011")
+	}
+}
+
 func TestPG011Triggers(t *testing.T) {
 	create := "CREATE TRIGGER trg AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION f();"
 	if countRule(CheckMigration("a.sql", create, nil), "PG011") != 1 {

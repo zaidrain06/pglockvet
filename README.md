@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run pglockvet
-        uses: zaidrain06/pglockvet@v0.2.0
+        uses: zaidrain06/pglockvet@v0.3.0
         with:
           # Path to your migration files
           paths: ./migrations
