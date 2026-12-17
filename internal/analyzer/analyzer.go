@@ -82,6 +82,9 @@ var volatileDefaultFuncs = []string{
 // CheckMigration analyzes a single SQL migration script, optionally calibrating lock hazards
 // against a live or snapshot PostgreSQL catalog.
 func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding {
+	if !IncludeDown && isDownMigration(filename) {
+		return nil
+	}
 	stmts := lexer.SplitStatements(sqlText)
 	var findings []Finding
 
@@ -91,6 +94,7 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 
 	indexedColsByTable := make(map[string][][]string)
 	validatedTables := make(map[string]bool)
+	newTables := make(map[string]bool)
 
 	for _, st := range stmts {
 		up := upperTokens(st.Tokens)
@@ -148,12 +152,20 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 			continue
 		}
 
+		if tbl, ok := parseCreateTableName(st.Tokens, up); ok {
+			newTables[tbl] = true
+			continue
+		}
+
 		hasLockTimeout := sessionLockTimeout || (inTx && txLockTimeout)
 
 		if isCreateIndex(up) || isDropIndex(up) {
 			hasConcurrently := containsWord(up, "CONCURRENTLY")
 			tbl, _, _ := parseCreateIndexTarget(st.Tokens, up)
 			if !hasConcurrently {
+				if isCreateIndex(up) && newTables[tbl] {
+					continue
+				}
 				lockMode := "SHARE"
 				action := "CREATE INDEX"
 				fix := "Use CREATE INDEX CONCURRENTLY outside a transaction block so writes are not blocked."
@@ -207,12 +219,13 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 
 		if hasSeq(up, "ALTER", "TABLE") {
 			tbl := extractAlterTableName(st.Tokens, up)
+			isNew := newTables[tbl]
 
 			isValidateOnly := containsWord(up, "VALIDATE") && containsWord(up, "CONSTRAINT")
-			if !hasLockTimeout && !isValidateOnly {
+			if !hasLockTimeout && !isValidateOnly && !isNew {
 				emit(st, Finding{
 					RuleID:      "PG003",
-					Severity:    SeverityHigh,
+					Severity:    SeverityMedium,
 					LockMode:    "ACCESS EXCLUSIVE (queue amplification)",
 					Table:       tbl,
 					Message:     "ALTER TABLE executed without an active lock_timeout; a blocked DDL lock queues all subsequent SELECTs on the table.",
@@ -220,7 +233,7 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 				})
 			}
 
-			if containsAlterColumnType(up) {
+			if !isNew && containsAlterColumnType(up) {
 				emit(st, Finding{
 					RuleID:      "PG004",
 					Severity:    SeverityCritical,
@@ -231,7 +244,7 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 				})
 			}
 
-			if containsWord(up, "ADD") && containsWord(up, "CONSTRAINT") &&
+			if !isNew && containsWord(up, "ADD") && containsWord(up, "CONSTRAINT") &&
 				(hasSeq(up, "FOREIGN", "KEY") || containsWord(up, "CHECK")) &&
 				!hasSeq(up, "NOT", "VALID") {
 				emit(st, Finding{
@@ -244,7 +257,7 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 				})
 			}
 
-			if hasSeq(up, "SET", "NOT", "NULL") && !validatedTables[tbl] {
+			if !isNew && hasSeq(up, "SET", "NOT", "NULL") && !validatedTables[tbl] {
 				emit(st, Finding{
 					RuleID:      "PG006",
 					Severity:    SeverityHigh,
@@ -410,7 +423,7 @@ func calibrateWithCatalog(f Finding, snap *catalog.Snapshot) Finding {
 
 	if stats.LiveRows >= hotTableRowThreshold || stats.TotalBytes >= hotTableByteThreshold {
 		f.CatalogNote = fmt.Sprintf("Hot table in catalog: %d live rows, %.1f MiB", stats.LiveRows, float64(stats.TotalBytes)/(1024*1024))
-		if f.Severity == SeverityHigh {
+		if f.Severity == SeverityHigh || (f.RuleID == "PG003" && f.Severity == SeverityMedium) {
 			f.Severity = SeverityCritical
 		}
 		return f
@@ -613,4 +626,41 @@ func hasLeadingColumns(indexCols, prefixCols []string) bool {
 		}
 	}
 	return true
+}
+
+// IncludeDown makes CheckMigration analyze rollback (".down.sql") files too.
+// By default they are skipped: they are not applied by forward deploys.
+var IncludeDown = false
+
+func isDownMigration(name string) bool {
+	if i := strings.LastIndexAny(name, "/\\"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.ToLower(name)
+	return strings.HasSuffix(name, ".down.sql") || name == "down.sql"
+}
+
+// parseCreateTableName returns the table created by a CREATE TABLE statement.
+// Tables created earlier in the same migration are empty and unused, so lock
+// hazards on them are not real.
+func parseCreateTableName(rawToks, up []string) (string, bool) {
+	if len(up) < 3 || up[0] != "CREATE" {
+		return "", false
+	}
+	i := 1
+	for i < len(up) && (up[i] == "TEMP" || up[i] == "TEMPORARY" || up[i] == "UNLOGGED" || up[i] == "GLOBAL" || up[i] == "LOCAL") {
+		i++
+	}
+	if i >= len(up) || up[i] != "TABLE" {
+		return "", false
+	}
+	i++
+	if i+2 < len(up) && up[i] == "IF" && up[i+1] == "NOT" && up[i+2] == "EXISTS" {
+		i += 3
+	}
+	if i >= len(rawToks) {
+		return "", false
+	}
+	sch, n := lexer.CleanIdentifier(rawToks[i])
+	return sch + "." + n, true
 }
