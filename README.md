@@ -141,6 +141,8 @@ We welcome contributions! Check out our [good first issue](https://github.com/za
 | **`PG007`** | `CRITICAL` | `ACCESS EXCLUSIVE` (Rewrite) | `ADD COLUMN ... DEFAULT <volatile>` bypassing PG 11+ fast metadata defaults |
 | **`PG008`** | `MEDIUM` | Cascading Lock Risk | Foreign key added without a supporting leading index in the migration or catalog |
 | **`PG009`** | `HIGH` | `ACCESS EXCLUSIVE` | `TRUNCATE` or explicit `LOCK TABLE` in application migrations |
+| **`PG010`** | `HIGH` | `SHARE UPDATE EXCLUSIVE` (scan) | `ATTACH PARTITION` of a child without a pre-validated `CHECK` constraint matching its bounds |
+| **`PG011`** | `HIGH` | `SHARE ROW EXCLUSIVE` | `CREATE TRIGGER` or `ALTER TABLE ... ENABLE/DISABLE TRIGGER` without an active `lock_timeout` |
 
 > **Catalog Calibration:** When `--db` or `--catalog` is supplied, hot tables (`>= 1M` live rows or `>= 512 MiB`) escalate `HIGH` lock hazards to `CRITICAL` with exact row/byte telemetry, while tiny lookup tables (`< 1,000` rows and `< 1 MiB`) calibrate scan-bound warnings (`PG003`, `PG005`, `PG006`) down to `INFO`.
 

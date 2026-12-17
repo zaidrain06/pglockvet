@@ -220,12 +220,49 @@ func CheckMigration(filename, sqlText string, snap *catalog.Snapshot) []Finding 
 			continue
 		}
 
+		if tbl, ok := parseCreateTriggerTable(st.Tokens, up); ok {
+			if !hasLockTimeout && !newTables[tbl] {
+				emit(st, Finding{
+					RuleID:      "PG011",
+					Severity:    SeverityHigh,
+					LockMode:    "SHARE ROW EXCLUSIVE",
+					Table:       tbl,
+					Message:     "CREATE TRIGGER acquires SHARE ROW EXCLUSIVE, blocking concurrent INSERT/UPDATE/DELETE, with no lock_timeout guard; waiting behind a long query queues all incoming writes.",
+					Remediation: "Run `SET LOCAL lock_timeout = '3s';` before CREATE TRIGGER inside the migration transaction and retry on failure.",
+				})
+			}
+			continue
+		}
+
 		if hasSeq(up, "ALTER", "TABLE") {
 			tbl := extractAlterTableName(st.Tokens, up)
 			isNew := newTables[tbl]
+			isTrigToggle := hasSeq(up, "DISABLE", "TRIGGER") || hasSeq(up, "ENABLE", "TRIGGER")
+
+			if isTrigToggle && !hasLockTimeout && !isNew {
+				emit(st, Finding{
+					RuleID:      "PG011",
+					Severity:    SeverityHigh,
+					LockMode:    "SHARE ROW EXCLUSIVE",
+					Table:       tbl,
+					Message:     "ALTER TABLE ... ENABLE/DISABLE TRIGGER takes a SHARE ROW EXCLUSIVE lock with no lock_timeout guard, blocking concurrent writes.",
+					Remediation: "Run `SET LOCAL lock_timeout = '3s';` first, and avoid toggling triggers on hot tables during peak traffic.",
+				})
+			}
+
+			if idx := attachPartitionChild(st.Tokens, up); idx != "" && !newTables[idx] && !validatedTables[idx] {
+				emit(st, Finding{
+					RuleID:      "PG010",
+					Severity:    SeverityHigh,
+					LockMode:    "SHARE UPDATE EXCLUSIVE (partition full scan)",
+					Table:       idx,
+					Message:     "ATTACH PARTITION scans the whole child table to verify its bounds unless it already has a validated CHECK constraint proving them.",
+					Remediation: "Add `CHECK (...) NOT VALID` matching the partition bounds to the child, run `VALIDATE CONSTRAINT`, then ATTACH PARTITION and drop the redundant CHECK.",
+				})
+			}
 
 			isValidateOnly := containsWord(up, "VALIDATE") && containsWord(up, "CONSTRAINT")
-			if !hasLockTimeout && !isValidateOnly && !isNew {
+			if !hasLockTimeout && !isValidateOnly && !isNew && !isTrigToggle {
 				emit(st, Finding{
 					RuleID:      "PG003",
 					Severity:    SeverityMedium,
@@ -433,7 +470,7 @@ func calibrateWithCatalog(f Finding, snap *catalog.Snapshot) Finding {
 	}
 
 	if stats.LiveRows < tinyTableRowThreshold && stats.TotalBytes < tinyTableByteThreshold {
-		if f.RuleID == "PG003" || f.RuleID == "PG005" || f.RuleID == "PG006" {
+		if f.RuleID == "PG003" || f.RuleID == "PG005" || f.RuleID == "PG006" || f.RuleID == "PG010" || f.RuleID == "PG011" {
 			f.Severity = SeverityInfo
 			f.CatalogNote = fmt.Sprintf("Calibrated down via catalog: small table (%d live rows, %d KiB)", stats.LiveRows, stats.TotalBytes/1024)
 		} else {
@@ -699,4 +736,42 @@ func stripDownSection(sqlText string) string {
 		}
 	}
 	return sqlText
+}
+
+// parseCreateTriggerTable returns the table of a CREATE [OR REPLACE] [CONSTRAINT] TRIGGER statement.
+func parseCreateTriggerTable(rawToks, up []string) (string, bool) {
+	if len(up) < 5 || up[0] != "CREATE" {
+		return "", false
+	}
+	isTrig := false
+	for i := 1; i < len(up) && i <= 4; i++ {
+		if up[i] == "TRIGGER" {
+			isTrig = true
+			break
+		}
+	}
+	if !isTrig {
+		return "", false
+	}
+	for i, t := range up {
+		if t == "ON" && i+1 < len(rawToks) {
+			sch, n := lexer.CleanIdentifier(rawToks[i+1])
+			return sch + "." + n, true
+		}
+	}
+	return "", false
+}
+
+// attachPartitionChild returns the child table of ALTER TABLE ... ATTACH PARTITION <child>.
+func attachPartitionChild(rawToks, up []string) string {
+	for i := 0; i+2 < len(up); i++ {
+		if up[i] == "ATTACH" && up[i+1] == "PARTITION" {
+			j := i + 2
+			if j < len(rawToks) {
+				sch, n := lexer.CleanIdentifier(rawToks[j])
+				return sch + "." + n
+			}
+		}
+	}
+	return ""
 }
