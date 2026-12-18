@@ -118,6 +118,8 @@ Tables created by `CREATE TABLE` earlier in the same migration are treated as em
 
 Run against the SQL migrations of Mattermost, Cal.com, supabase/postgres and Formbricks (about 1,500 files), `pglockvet check` reports 179, 58, 20 and 71 findings respectively. Sampled `PG001` (non-concurrent index builds) and `PG004` (column type rewrites) findings were real hazards on populated tables. Ruby/Python ORM migrations (Rails, Django, Alembic) are not parsed, only `.sql` files.
 
+Write-up: [I ran a Postgres lock linter over 1,479 migrations from four open-source projects](https://dev.to/zaidrain06/i-ran-a-postgres-lock-linter-over-1479-migrations-from-four-open-source-projects-2amm).
+
 ---
 
 ## [Contributing](./CONTRIBUTING.md)
