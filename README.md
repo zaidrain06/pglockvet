@@ -19,7 +19,7 @@ Purely static SQL linters evaluate `.sql` files in a vacuum: they either spam fa
 ## Example Output
 
 ```text
-[CRITICAL] PG001 [SHARE] â€” migrations/0092_add_index.up.sql:2
+[CRITICAL] PG001 [SHARE] — migrations/0092_add_index.up.sql:2
   Problem: CREATE INDEX without CONCURRENTLY acquires a SHARE lock blocking concurrent writes.
   Fix:     Use CREATE INDEX CONCURRENTLY outside a transaction block so writes are not blocked.
 ```
