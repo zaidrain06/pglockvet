@@ -16,6 +16,30 @@ Purely static SQL linters evaluate `.sql` files in a vacuum: they either spam fa
 
 ---
 
+## Example Output
+
+```text
+[CRITICAL] PG001 [SHARE] â€” migrations/0092_add_index.up.sql:2
+  Problem: CREATE INDEX without CONCURRENTLY acquires a SHARE lock blocking concurrent writes.
+  Fix:     Use CREATE INDEX CONCURRENTLY outside a transaction block so writes are not blocked.
+```
+
+## How It Compares
+
+Other tools lint PostgreSQL migrations too. This table lists what each project's own README states (December 2026); check their docs for the current state.
+
+| | pglockvet | [Squawk](https://github.com/sbdchd/squawk) | [Eugene](https://github.com/kaaveland/eugene) | [MigrationPilot](https://github.com/mickelsamuel/migrationpilot) |
+| :--- | :--- | :--- | :--- | :--- |
+| Language / install | Go, single binary | Rust, via npm, Docker, pre-commit | Rust | Node 22+, VS Code extension, MCP server |
+| Approach | Static lexer + optional catalog calibration | Rule-based migration linter | Traces the locks a migration takes against a database, plus linting | Parser-based, 112 rules |
+| Severity uses real table sizes | Yes (`--db` or a zero-PII `--catalog` snapshot) | Not stated | Needs a live database to trace | Not stated |
+| Audits a live schema (unindexed FKs, invalid indexes, sequence exhaustion, int4/int8 FK mismatch) | Yes (`audit`) | No | Not stated | Not stated |
+| SARIF / GitHub Action | Yes | GitHub Action | Not stated | CI integration |
+
+Where `pglockvet` is weaker today: it uses a hand-written SQL lexer rather than PostgreSQL's own parser, reads only `.sql` files (no ORM-generated migrations), has no auto-fix and no editor plugin, and is a young project with few users. If you need the broadest rule coverage or editor integration, the tools above are the more mature choice. If you want severity calibrated against your real table sizes, or a read-only audit of a running database next to the migration check, that is what `pglockvet` is for.
+
+---
+
 ## Installation
 
 ```bash
