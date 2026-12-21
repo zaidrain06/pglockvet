@@ -1,0 +1,6 @@
+/pglockvet
+/pglockvet.exe
+web/node_modules/
+web/dist/
+web/public/pglockvet.wasm
+web/public/wasm_exec.js

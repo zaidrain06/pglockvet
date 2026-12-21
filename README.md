@@ -3,7 +3,9 @@
 [![CI](https://github.com/zaidrain06/pglockvet/actions/workflows/ci.yml/badge.svg)](https://github.com/zaidrain06/pglockvet/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/zaidrain06/pglockvet)](https://github.com/zaidrain06/pglockvet/releases)
 [![Go Report Card](https://goreportcard.com/badge/github.com/zaidrain06/pglockvet)](https://goreportcard.com/report/github.com/zaidrain06/pglockvet)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Live Playground](https://img.shields.io/badge/Live_Playground-WebAssembly-2563eb)](https://zaidrain06.github.io/pglockvet/)
+
+> **Try it in your browser:** [**Interactive Web Playground & Lock Queue Simulator**](https://zaidrain06.github.io/pglockvet/) — runs the real Go `pglockvet` engine client-side via WebAssembly (`GOOS=js GOARCH=wasm`), with zero server round-trips.
 
 **`pglockvet`** is a catalog-aware PostgreSQL migration lock analyzer and production schema health auditor written in Go.
 
