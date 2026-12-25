@@ -19,7 +19,7 @@ import (
 	"github.com/zaidrain06/pglockvet/internal/report"
 )
 
-var version = "0.2.0"
+var version = "0.4.0"
 
 func main() {
 	if len(os.Args) < 2 {
