@@ -1,6 +1,4 @@
-web/* linguist-vendored
-web/**/* linguist-vendored
-/web/* linguist-vendored
-/web/**/* linguist-vendored
+docs/* linguist-vendored
+docs/**/* linguist-vendored
 examples/* linguist-documentation
 examples/**/* linguist-documentation

@@ -32,22 +32,22 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: docs/package-lock.json
 
       - name: Compile pglockvet Go Engine to WebAssembly
         run: |
-          mkdir -p web/public
-          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o web/public/pglockvet.wasm ./cmd/pglockvet-wasm
+          mkdir -p docs/public
+          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o docs/public/pglockvet.wasm ./cmd/pglockvet-wasm
           GOROOT_DIR="$(go env GOROOT)"
           if [ -f "$GOROOT_DIR/lib/wasm/wasm_exec.js" ]; then
-            cp "$GOROOT_DIR/lib/wasm/wasm_exec.js" web/public/wasm_exec.js
+            cp "$GOROOT_DIR/lib/wasm/wasm_exec.js" docs/public/wasm_exec.js
           else
-            cp "$GOROOT_DIR/misc/wasm/wasm_exec.js" web/public/wasm_exec.js
+            cp "$GOROOT_DIR/misc/wasm/wasm_exec.js" docs/public/wasm_exec.js
           fi
-          ls -lh web/public/pglockvet.wasm web/public/wasm_exec.js
+          ls -lh docs/public/pglockvet.wasm docs/public/wasm_exec.js
 
       - name: Install & Build Web Playground
-        working-directory: web
+        working-directory: docs
         run: |
           npm ci
           npm run lint
@@ -56,7 +56,7 @@ jobs:
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: web/dist
+          path: docs/dist
 
   deploy:
     name: Deploy to GitHub Pages
