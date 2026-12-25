@@ -1,4 +1,4 @@
-docs/* linguist-vendored
-docs/**/* linguist-vendored
-examples/* linguist-documentation
-examples/**/* linguist-documentation
+docs/* linguist-vendored=true
+docs/**/* linguist-vendored=true
+examples/* linguist-documentation=true
+examples/**/* linguist-documentation=true
